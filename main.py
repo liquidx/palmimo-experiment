@@ -25,7 +25,7 @@ def routine(robot: Palmimo, message: str) -> None:
     robot.run(seconds=2)
     robot.stop()
     robot.run(seconds=0.5)
-    robot.set_expression("excited")
+    robot.set_expression("laugh")
     robot.wave()
     robot.run(seconds=3)
     robot.stop()

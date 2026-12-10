@@ -111,6 +111,23 @@ class SimDisplay:
         self._out.send("face", name=self.expression)
         return f"OK {self.expression}"
 
+    # The rest of FaceDisplay's commands, so app code using them runs in the sim.
+    def set_brightness(self, percent: int) -> str:
+        self._out.send("brightness", percent=max(0, min(100, int(percent))))
+        return f"OK BL {percent}"
+
+    def power(self, on: bool) -> str:
+        return self.set_expression("IDLE" if on else "SLEEP")
+
+    def list_expressions(self) -> str:
+        return "HAPPY SMILE LAUGH LOVE SAD ANGRY SURPRISED THINKING SLEEPY SLEEP IDEA HEART"
+
+    def ping(self) -> bool:
+        return True
+
+    def version(self) -> str | None:
+        return "sim"
+
 
 def patch_palmimo(out: Broadcaster) -> None:
     """Make every Palmimo the app builds compute-only and stream its poses."""

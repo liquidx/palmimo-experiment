@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import logging
 import queue
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,7 +32,16 @@ import cv2
 import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python.vision import PoseLandmarker, PoseLandmarkerOptions, PoseLandmarksConnections, RunningMode
-from palmimo_sdk import DynamixelDriver, FaceDisplay, HeadCamera, HeadCameraConfig, Palmimo
+from palmimo_sdk import DynamixelDriver, FaceDisplay, HeadCamera, HeadCameraConfig, MotionCancelled, Palmimo
+from palmimo_sdk.robot import WakeAbortedError
+from palmimo_sdk.shutdown import (
+    TERMINATING_SIGNALS,
+    StopRequest,
+    interrupt_on_signals,
+    park,
+    signals_ignored,
+    stop_flag_on_signals,
+)
 from palmimo_sdk.download import default_model_dir, download_atomic
 
 from motions import FRONT_LEFT, FRONT_RIGHT, crouch, lift_leg, turn
@@ -297,52 +307,108 @@ def main() -> None:
     def resting_face() -> str:
         return SEEN_FACE if vision.person_seen else UNSEEN_FACE
 
-    with robot:
-        vision.start()
+    def copy(event: str) -> None:
+        """Perform the robot's version of *event* (blocks until the move is done)."""
+        logger.info("copying: %s", event)
+        if event in ("spin_left", "spin_right"):
+            robot.set_expression("laugh")
+            turn(robot, args.spin_degrees if event == "spin_left" else -args.spin_degrees)
+        elif event == "crouch":
+            robot.set_expression("surprised")
+            crouch(robot, args.crouch_depth)
+        elif event == "head_shake":
+            robot.set_expression("thinking")
+            robot.head_shake()
+            robot.run(seconds=1.6)
+        elif event in ("left_hand_up", "right_hand_up"):
+            # Mirror: the person's left hand -> the robot's right front leg.
+            robot.set_expression("happy")
+            lift_leg(robot, FRONT_RIGHT if event == "left_hand_up" else FRONT_LEFT)
+
+    def watch_loop(stop) -> None:
+        """Main loop: copy gestures until *stop()* turns true."""
         face = resting_face()
         robot.set_expression(face)
         logger.info("watching -- spin around, crouch, shake your head, or raise a hand")
-        try:
-            while True:
-                if resting_face() != face:
-                    face = resting_face()
-                    robot.set_expression(face)
-                try:
-                    event = events.get(timeout=0.05)
-                except queue.Empty:
-                    robot.run(seconds=0.1)  # keep the control loop ticking while idle
-                    continue
-
-                vision.paused.set()  # don't react to our own reaction's aftermath
-                logger.info("copying: %s", event)
-                if event in ("spin_left", "spin_right"):
-                    robot.set_expression("laugh")
-                    turn(robot, args.spin_degrees if event == "spin_left" else -args.spin_degrees)
-                elif event == "crouch":
-                    robot.set_expression("surprised")
-                    crouch(robot, args.crouch_depth)
-                elif event == "head_shake":
-                    robot.set_expression("thinking")
-                    robot.head_shake()
-                    robot.run(seconds=1.6)
-                elif event in ("left_hand_up", "right_hand_up"):
-                    # Mirror: the person's left hand -> the robot's right front leg.
-                    robot.set_expression("happy")
-                    lift_leg(robot, FRONT_RIGHT if event == "left_hand_up" else FRONT_LEFT)
+        while not stop():
+            if resting_face() != face:
                 face = resting_face()
                 robot.set_expression(face)
-                with events.mutex:
-                    events.queue.clear()
-                vision.recognizer.reset()
-                vision.paused.clear()
-        except KeyboardInterrupt:
-            pass
+            try:
+                event = events.get(timeout=0.05)
+            except queue.Empty:
+                robot.run(seconds=0.1)  # keep the control loop ticking while idle
+                continue
+            vision.paused.set()  # don't react to our own reaction's aftermath
+            copy(event)
+            face = resting_face()
+            robot.set_expression(face)
+            with events.mutex:
+                events.queue.clear()
+            vision.recognizer.reset()
+            vision.paused.clear()
+
+    # Stopping safely, following palmimo_sdk.shutdown (devkit doc/explanation/shutdown.md):
+    # every way out must reach park(), which returns the legs, soft-releases the
+    # neck and cuts torque. The Portal's Stop sends SIGTERM, whose default kills
+    # the process with the servos still energised -- so it is handled in layers:
+    #   - signals_ignored: from the moment the inner layers hand SIGTERM/SIGHUP back
+    #     until park() has finished, they are ignored rather than fatal.
+    #   - interrupt_on_signals: over connect()/wake (torque already on, no loop to
+    #     poll a flag yet) a stop signal unwinds straight to park().
+    #   - stop_flag_on_signals: inside the watch loop a stop signal only sets a flag;
+    #     a watcher thread then calls robot.cancel() (the one thread-safe Palmimo
+    #     method), so even a 15 s spin ends at the next frame with MotionCancelled.
+    #     A second signal falls through to the interrupt layer.
+    stop_request = StopRequest()
+    stopped_cleanly = False
+    finished = threading.Event()
+
+    def cancel_on_stop() -> None:
+        while not finished.wait(0.05):
+            if stop_request.is_set():
+                robot.cancel()
+                return
+
+    with signals_ignored(*TERMINATING_SIGNALS):
+        try:
+            with interrupt_on_signals(stop_request):
+                robot.connect()  # opens servos, face, camera; wakes the robot
+                vision.start()
+                threading.Thread(target=cancel_on_stop, daemon=True, name="cancel-on-stop").start()
+                with stop_flag_on_signals(stop_request) as stop:
+                    try:
+                        watch_loop(stop)
+                    except MotionCancelled:
+                        pass  # the move already glided the legs back to a stance
+                    if stop():
+                        logger.info("stop requested; parking the robot")
+            stopped_cleanly = True
+        except WakeAbortedError as error:
+            logger.error(
+                "the robot could not wake up: %s\n"
+                "  The head is probably resting on the torso plate. Stop the app, lift the head\n"
+                "  upright by hand, and start again. If the error lists latched servo errors,\n"
+                "  power-cycle the robot (unplug the AC adapter).", error,
+            )
+        except KeyboardInterrupt:  # a signal during connect/wake, Ctrl-C, or a second signal
+            logger.info("interrupted; parking the robot")
+        except Exception:
+            logger.exception("crashed; parking the robot")
         finally:
+            finished.set()
             vision.stop_flag.set()
+            if vision.is_alive():
+                vision.join(timeout=2.0)  # let it finish its frame before the camera closes
             if reader is not None:
                 reader.running = False
             if cap is not None:
                 cap.release()
+            # legs=False after a crash or interrupt: release torque without
+            # streaming more motion at a robot that may be in a bad state.
+            park(robot, legs=stopped_cleanly, out=sys.stderr)
+    if stop_request.seconds_since() is not None:
+        logger.info("stopped %.1f s after the stop request", stop_request.seconds_since())
     logger.info("done")
 
 

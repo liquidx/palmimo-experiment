@@ -13,7 +13,7 @@ description = "Palmimo アプリのテンプレート。Portal で設定した�
 command = ["python", "main.py", "--message", "{message}", "--repeat", "{repeat}"]
 
 # 使うデバイス。camera / audio / motor_display から選ぶ。書かなければどのデバイスも開けない。
-# devices = ["motor_display"]
+devices = ["motor_display"]
 
 [params.message]
 type = "string"

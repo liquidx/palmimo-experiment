@@ -2,7 +2,7 @@
 # Run the app (main.py by default) against the 3D simulator page.
 # Usage: ./sim/run.sh [script.py] [args...]
 #   ./sim/run.sh --source webcam --debug         # runs main.py (Puppet)
-#   ./sim/run.sh simple.py --repeat 1           # runs another script
+#   ./sim/run.sh walk.py --repeat 1           # runs another script
 set -euo pipefail
 cd "$(dirname "$0")/.."
 script=main.py

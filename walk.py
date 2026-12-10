@@ -3,7 +3,7 @@
 On the DevKit this drives the real servos and face display (palmimo.toml
 declares motor_display). Locally, try it without the robot via the 3D sim:
     ./sim/serve.sh        # once, in another terminal
-    ./sim/run.sh simple.py --repeat 1
+    ./sim/run.sh walk.py --repeat 1
 """
 
 import argparse

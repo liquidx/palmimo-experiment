@@ -10,7 +10,7 @@ description = "Puppet: copies your spin, crouch, head shake and raised hand, and
 
 # 起動コマンド。シェルは通さないので配列で書く。{param} は下の params の値に置き換わる。
 # Portal はこれをアプリのディレクトリで `uv run` 経由で実行する。
-# (The earlier walking sample is in simple.py: command = ["python", "simple.py"].)
+# (The earlier walking sample is in walk.py: command = ["python", "walk.py"].)
 command = [
   "python", "main.py",
   "--stream-port", "{stream_port}",

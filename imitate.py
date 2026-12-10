@@ -36,6 +36,7 @@ MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
     "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
 )
+MODEL_SHA256 = "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"  # 5,777,746 bytes
 MODEL_PATH = default_model_dir() / "mediapipe" / "pose_landmarker_lite.task"
 
 
@@ -43,7 +44,7 @@ def load_model(path: Path) -> PoseLandmarker:
     if not path.exists():
         logger.info("downloading pose model to %s", path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        download_atomic(MODEL_URL, path, timeout=60)
+        download_atomic(MODEL_URL, path, timeout=60, sha256=MODEL_SHA256)
     options = PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(path)),
         running_mode=RunningMode.VIDEO,

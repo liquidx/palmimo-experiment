@@ -1,6 +1,7 @@
 """Puppet: watch a person and copy them.
 
-- They spin around      -> the robot turns a full circle the same way
+- They spin around      -> the robot turns 90 deg the same way and back, its head
+                           counter-rotating to keep the camera on them (neck: +/-26 deg)
 - They crouch           -> the robot crouches
 - They shake head       -> the robot shakes its head
 - They raise one hand   -> the robot lifts its front leg on the mirrored side
@@ -44,7 +45,7 @@ from palmimo_sdk.shutdown import (
 )
 from palmimo_sdk.download import default_model_dir, download_atomic
 
-from motions import FRONT_LEFT, FRONT_RIGHT, crouch, lift_leg, turn
+from motions import FRONT_LEFT, FRONT_RIGHT, crouch, lift_leg, turn_keeping_gaze
 from pose_gestures import GestureRecognizer, features
 
 logger = logging.getLogger("puppet")
@@ -275,7 +276,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Copy a person's spin, crouch, head shake and raised hand")
     parser.add_argument("--source", choices=("robot", "webcam"), default="robot", help="robot head camera, or this computer's webcam")
     parser.add_argument("--webcam-index", type=int, default=0)
-    parser.add_argument("--spin-degrees", type=float, default=360.0, help="how far the robot turns when copying a spin")
+    parser.add_argument("--spin-degrees", type=float, default=90.0, help="how far the robot turns when copying a spin")
+    parser.add_argument("--stay-turned", action="store_true", help="stay turned instead of turning back to face the person")
     parser.add_argument("--crouch-depth", type=float, default=30.0, help="robot crouch depth in mm")
     parser.add_argument("--flip-direction", action="store_true", help="swap spin directions (if the camera image is mirrored)")
     parser.add_argument("--stream-port", type=int, default=8080, help="camera debug page port; 0 = off")
@@ -312,7 +314,8 @@ def main() -> None:
         logger.info("copying: %s", event)
         if event in ("spin_left", "spin_right"):
             robot.set_expression("laugh")
-            turn(robot, args.spin_degrees if event == "spin_left" else -args.spin_degrees)
+            degrees = args.spin_degrees if event == "spin_left" else -args.spin_degrees
+            turn_keeping_gaze(robot, degrees, turn_back=not args.stay_turned)
         elif event == "crouch":
             robot.set_expression("surprised")
             crouch(robot, args.crouch_depth)

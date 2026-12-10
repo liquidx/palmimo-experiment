@@ -54,3 +54,54 @@ def turn(robot: Palmimo, degrees: float) -> None:
     robot.run(seconds=abs(degrees) / TURN_DEG_PER_S)
     robot.stop()
     robot.run(seconds=1.0)  # settle into the neutral stance
+
+
+def turn_keeping_gaze(robot: Palmimo, degrees: float, *, turn_back: bool = True, pause_s: float = 0.5) -> None:
+    """Turn on the spot while the head counter-rotates to keep the camera pointing where it started.
+
+    The neck only turns about +/-26 deg (MotionEngine.NECK_YAW_TRAVEL_DEG), so the
+    camera stays fixed for the first ~26 deg of the turn and then follows the
+    body for the rest. With *turn_back* the robot then turns back to where it
+    started, the head keeping its offset until the body is within reach, so the
+    camera is facing front again before the body is -- and the cables never wind
+    up. The head angle is worked out from TURN_DEG_PER_S, so on a surface where
+    the real turn rate differs, the camera drifts by that difference.
+    """
+    from palmimo_sdk import MotionEngine, NeckYawDegrees
+
+    limit = MotionEngine.NECK_YAW_TRAVEL_DEG * 0.98  # stay just inside the value object's range
+    # This is a hand-rolled frame loop, so a robot.cancel() landing between two
+    # run(steps=1) calls would be lost; the SDK's checkpoint catches it (raises MotionCancelled).
+    checkpoint = robot.cancel_checkpoint()
+    offset = 0.0  # how far the body has turned from the start, + = left (CCW from above)
+
+    def hold_gaze() -> None:
+        # Body turned left (+) -> head turns right, which look() calls positive yaw.
+        robot.look(yaw=NeckYawDegrees(max(-limit, min(limit, offset))))
+
+    def rotate(by: float) -> None:
+        nonlocal offset
+        (robot.rotate_left if by > 0 else robot.rotate_right)()
+        frames = round(abs(by) / TURN_DEG_PER_S * robot.fps)
+        step = by / frames if frames else 0.0
+        for _ in range(frames):
+            robot.raise_if_cancelled(checkpoint)
+            offset += step
+            hold_gaze()
+            robot.run(steps=1)
+        robot.stop()
+
+    try:
+        rotate(degrees)
+        robot.raise_if_cancelled(checkpoint)
+        robot.run(seconds=pause_s if turn_back else 1.0)
+        if turn_back:
+            rotate(-degrees)
+            offset = 0.0
+            hold_gaze()
+            robot.raise_if_cancelled(checkpoint)
+            robot.run(seconds=1.0)  # settle into the stance with the head centred
+    except BaseException:
+        robot.stop()  # land in a stance, as the SDK's own cancellable moves do
+        raise
+    robot.look_center()

@@ -6,7 +6,7 @@ schema = 1
 # アプリ名。英小文字・数字・ハイフン（先頭は英字、40 文字まで）。
 # 端末上の ID は「<入れた場所>.<name>」になる（GitHub なら owner 名、zip なら zip）。
 name = "puppet"
-description = "Puppet: copies your spin, crouch, head shake and raised hand, and shows a heart when it sees you."
+description = "Puppet: copies your spin (as a quarter turn), crouch, head shake and raised hand, and shows a heart when it sees you."
 
 # 起動コマンド。シェルは通さないので配列で書く。{param} は下の params の値に置き換わる。
 # Portal はこれをアプリのディレクトリで `uv run` 経由で実行する。
@@ -16,7 +16,7 @@ command = [
   "--stream-port", "{stream_port}",
   "--spin-degrees", "{spin_degrees}",
   "--crouch-depth", "{crouch_depth}",
-  "{flip_direction}", "{no_stream}", "{debug}",
+  "{stay_turned}", "{flip_direction}", "{no_stream}", "{debug}",
 ]
 
 # Opened from the Portal once the app is running: the camera debug page.
@@ -40,10 +40,16 @@ description = "Turn the camera debug page off (it has no password: anyone on the
 
 [params.spin_degrees]
 type = "float"
-default = 360.0
-min = 30.0
-max = 720.0
-description = "How far the robot turns when copying a spin, in degrees."
+default = 90.0
+min = 15.0
+max = 180.0
+description = "How far the robot turns when copying a spin, in degrees (its head counter-rotates up to ~26 deg to keep watching)."
+
+[params.stay_turned]
+type = "bool"
+default = false
+flag = "--stay-turned"
+description = "Stay turned after copying a spin instead of turning back to face the person."
 
 [params.crouch_depth]
 type = "float"

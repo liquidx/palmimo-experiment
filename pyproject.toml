@@ -1,0 +1,12 @@
+[project]
+name = "palmimo"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Alastair Tse", email = "alastair@liquidx.net" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "palmimo-sdk>=0.1.5",
+]

@@ -11,9 +11,10 @@ from pose_gestures import Features, GestureRecognizer, HeadShakeDetector  # noqa
 DT = 1 / 15  # camera rate
 
 
-def frame(t, width=0.8, facing=True, nose=0.0, yaw=0.0, knee=175.0, hip=2.0):
+def frame(t, width=0.8, facing=True, nose=0.0, yaw=0.0, knee=175.0, hip=2.0, left=-0.9, right=-0.9):
     return Features(t=t, shoulder_width=width, facing_camera=facing, nose_offset=nose,
-                    head_yaw=yaw if facing else None, knee_angle=knee, hip_height=hip)
+                    head_yaw=yaw if facing else None, knee_angle=knee, hip_height=hip,
+                    left_hand_up=left, right_hand_up=right)
 
 
 def run(frames):
@@ -78,3 +79,14 @@ def test_single_head_turn_is_not_a_shake():
     d = HeadShakeDetector()
     look = [frame(i * DT, yaw=min(0.5, i * 0.05)) for i in range(30)]
     assert [e for f in look if (e := d.update(f))] == []
+
+
+def test_hand_raise_once_per_raise():
+    up = [frame(1 + i * DT, left=0.6) for i in range(10)]
+    down = standing(1 + 10 * DT, 1)
+    up_right = [frame(3 + i * DT, right=0.6) for i in range(10)]
+    assert run(standing(0, 1) + up + down + up_right) == ["left_hand_up", "right_hand_up"]
+
+
+def test_hand_at_shoulder_height_is_not_a_raise():
+    assert run(standing(0, 1) + [frame(1 + i * DT, left=0.1) for i in range(30)]) == []

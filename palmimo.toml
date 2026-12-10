@@ -6,27 +6,63 @@ schema = 1
 # アプリ名。英小文字・数字・ハイフン（先頭は英字、40 文字まで）。
 # 端末上の ID は「<入れた場所>.<name>」になる（GitHub なら owner 名、zip なら zip）。
 name = "palmimo-experiment"
-description = "Palmimo アプリのテンプレート。Portal で設定した値をログに出します。"
+description = "Imitation demo: copies your spin, crouch, head shake and raised hand; shows a heart when it sees you."
 
 # 起動コマンド。シェルは通さないので配列で書く。{param} は下の params の値に置き換わる。
 # Portal はこれをアプリのディレクトリで `uv run` 経由で実行する。
-command = ["python", "main.py", "--message", "{message}", "--repeat", "{repeat}"]
+# (The earlier walking sample is still in main.py: command = ["python", "main.py"].)
+command = [
+  "python", "imitate.py",
+  "--stream-port", "{stream_port}",
+  "--spin-degrees", "{spin_degrees}",
+  "--crouch-depth", "{crouch_depth}",
+  "{flip_direction}", "{no_stream}", "{debug}",
+]
+
+# Opened from the Portal once the app is running: the camera debug page.
+url = "http://{host}:{stream_port}/"
 
 # 使うデバイス。camera / audio / motor_display から選ぶ。書かなければどのデバイスも開けない。
-devices = ["motor_display"]
+devices = ["camera", "motor_display"]
 
-[params.message]
-type = "string"
-default = "こんにちは、Palmimo!"
-max_length = 100
-description = "ログに出すメッセージ"
-
-[params.repeat]
+[params.stream_port]
 type = "int"
-default = 3
-min = 1
-max = 10
-description = "くり返す回数"
+default = 8080
+min = 1024
+max = 65535
+description = "Port for the camera debug page (camera view with the detected body drawn on top)."
+
+[params.no_stream]
+type = "bool"
+default = false
+flag = "--no-stream"
+description = "Turn the camera debug page off (it has no password: anyone on the network can view it)."
+
+[params.spin_degrees]
+type = "float"
+default = 360.0
+min = 30.0
+max = 720.0
+description = "How far the robot turns when copying a spin, in degrees."
+
+[params.crouch_depth]
+type = "float"
+default = 30.0
+min = 10.0
+max = 50.0
+description = "How low the robot crouches, in mm."
+
+[params.flip_direction]
+type = "bool"
+default = false
+flag = "--flip-direction"
+description = "Swap the spin direction if the robot turns the opposite way to you."
+
+[params.debug]
+type = "bool"
+default = true
+flag = "--debug"
+description = "Log pose measurements twice a second (shown in the Portal log)."
 
 # API キーなど、秘密にしたい値は env で宣言する。値は Portal の「環境変数」画面で入れる。
 # [env.EXAMPLE_API_KEY]

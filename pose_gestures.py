@@ -17,6 +17,7 @@ from dataclasses import dataclass
 # MediaPipe Pose landmark indices.
 NOSE, L_EAR, R_EAR = 0, 7, 8
 L_SHOULDER, R_SHOULDER = 11, 12
+L_WRIST, R_WRIST = 15, 16
 L_HIP, R_HIP = 23, 24
 L_KNEE, R_KNEE = 25, 26
 L_ANKLE, R_ANKLE = 27, 28
@@ -35,6 +36,8 @@ class Features:
     head_yaw: float | None          # nose x vs ear centre / ear distance (+ = image right); None if ears hidden
     knee_angle: float | None        # smallest visible hip-knee-ankle angle, degrees (180 = straight)
     hip_height: float               # hip centre y / torso length (image y grows downward)
+    left_hand_up: float | None = None   # person's LEFT wrist height above its shoulder / torso length; None if hidden
+    right_hand_up: float | None = None  # person's RIGHT wrist height above its shoulder / torso length
 
 
 def _xy(lm, i: int, w: int, h: int) -> tuple[float, float]:
@@ -82,6 +85,11 @@ def features(landmarks, width: int, height: int, t: float) -> Features | None:
         if min(_vis(lm, hip), _vis(lm, knee), _vis(lm, ankle)) >= VISIBLE:
             knees.append(_angle(_xy(lm, hip, width, height), _xy(lm, knee, width, height), _xy(lm, ankle, width, height)))
 
+    def hand_up(wrist: int, shoulder: tuple[float, float]) -> float | None:
+        if _vis(lm, wrist) < VISIBLE:
+            return None
+        return (shoulder[1] - _xy(lm, wrist, width, height)[1]) / torso  # image y grows downward
+
     return Features(
         t=t,
         shoulder_width=math.dist(ls, rs) / torso,
@@ -91,6 +99,8 @@ def features(landmarks, width: int, height: int, t: float) -> Features | None:
         head_yaw=head_yaw,
         knee_angle=min(knees) if knees else None,
         hip_height=mid_h[1] / torso,
+        left_hand_up=hand_up(L_WRIST, ls),
+        right_hand_up=hand_up(R_WRIST, rs),
     )
 
 
@@ -213,6 +223,37 @@ class HeadShakeDetector:
         return None
 
 
+class HandRaiseDetector:
+    """A hand held above its shoulder by *above* torso lengths for *hold_s*.
+
+    Emits "left_hand_up" / "right_hand_up" (the PERSON's left/right, as
+    MediaPipe labels them) once per raise; re-arms when that hand comes back
+    down below the shoulder.
+    """
+
+    def __init__(self, above: float = 0.3, hold_s: float = 0.3) -> None:
+        self.above, self.hold_s = above, hold_s
+        self.armed = {"left": True, "right": True}
+        self.since: dict[str, float | None] = {"left": None, "right": None}
+
+    def reset(self) -> None:
+        self.since = {"left": None, "right": None}
+
+    def update(self, f: Features) -> str | None:
+        for side, height in (("left", f.left_hand_up), ("right", f.right_hand_up)):
+            if height is None or height < 0:
+                self.armed[side], self.since[side] = True, None
+                continue
+            if height > self.above and self.armed[side]:
+                self.since[side] = f.t if self.since[side] is None else self.since[side]
+                if f.t - self.since[side] >= self.hold_s:
+                    self.armed[side], self.since[side] = False, None
+                    return f"{side}_hand_up"
+            elif height <= self.above:
+                self.since[side] = None
+        return None
+
+
 class GestureRecognizer:
     """Runs the three detectors on each frame's features."""
 
@@ -220,11 +261,13 @@ class GestureRecognizer:
         self.spin = SpinDetector()
         self.crouch = CrouchDetector()
         self.shake = HeadShakeDetector()
+        self.hand = HandRaiseDetector()
 
     def reset(self) -> None:
         self.spin.reset()
         self.shake.reset()
         self.crouch.since = None
+        self.hand.reset()
 
     def update(self, f: Features) -> str | None:
         # Spin first: while turning, the head and knees read oddly, so it takes priority.
@@ -233,4 +276,4 @@ class GestureRecognizer:
             return spin
         if self.spin.phase:
             return None
-        return self.crouch.update(f) or self.shake.update(f)
+        return self.crouch.update(f) or self.hand.update(f) or self.shake.update(f)
